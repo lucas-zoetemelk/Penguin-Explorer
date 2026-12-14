@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Penguin Explorer – Palmer Penguins Dashboard</title>
+<!--
+  Palmer Penguins: Exploring Morphological Differences Across Species
+  Information Visualization – Final interactive visualization (D3.js v7 only)
+
+  HOW TO RUN
+  1. Put this file and "penguins.csv" (https://github.com/allisonhorst/palmerpenguins/blob/main/inst/extdata/penguins.csv)
+     into the same folder.
+  2. Start a local server in that folder:   python3 -m http.server 8000
+     and open http://localhost:8000/penguin_explorer.html
+  (If the CSV cannot be loaded automatically, the page shows a file picker where you can select penguins.csv.)
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+  :root{
+    --ink:#16273a; --muted:#5d6b7a; --line:#d5dde5; --bg:#eef2f6; --panel:#ffffff; --accent:#16273a;
+    --adelie:#4682b4; --chinstrap:#f2a007; --gentoo:#1b7a3a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:"Inter","Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;font-size:13px}
+  body{display:flex;flex-direction:column}
+  header.top{padding:10px 18px;background:var(--ink);color:#fff;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  header.top h1{margin:0;font-size:19px;font-weight:700;letter-spacing:.2px}
+  header.top span{font-size:12.5px;opacity:.8}
+  .layout{flex:1;display:grid;grid-template-columns:250px 1fr;gap:12px;padding:12px;min-height:0}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow:auto}
+  aside h3{margin:14px 0 6px;font-size:12.5px;font-weight:700}
+  aside h3:first-child{margin-top:0}
+  .chk{display:flex;align-items:center;gap:7px;padding:2px 0;cursor:pointer;user-select:none}
+  .chk input{margin:0}
+  .sw{width:11px;height:11px;border-radius:2px;display:inline-block;flex:none}
+  button,select{font:inherit;color:var(--ink)}
+  button{background:#fff;border:1px solid #9fb0c0;border-radius:4px;padding:4px 9px;cursor:pointer}
+  button:hover{background:#eef3f8}
+  button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  select{border:1px solid #9fb0c0;border-radius:4px;padding:3px 4px;background:#fff;max-width:150px}
+  .kpi{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  .kpi div{flex:1;min-width:64px;border:1px solid var(--line);border-radius:4px;padding:5px 6px}
+  .kpi b{display:block;font-size:17px;line-height:1.1}
+  .kpi small{color:var(--muted)}
+  .selbox{border:1px dashed #9fb0c0;border-radius:4px;padding:7px 8px;margin-top:4px;line-height:1.4}
+  details{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+  details summary{cursor:pointer;font-weight:700;font-size:12.5px}
+  details ul{padding-left:16px;margin:6px 0;color:#2c3e50;line-height:1.45}
+  details li{margin-bottom:4px}
+  main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(330px,1fr) minmax(360px,1.1fr);gap:12px;min-height:0;min-width:0}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;min-height:0;min-width:0}
+  .panel.wide{grid-column:span 2}
+  .panel header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .panel h2{margin:0;font-size:13.5px;font-weight:700}
+  .ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .hint{margin:3px 0 4px;color:var(--muted);font-size:11.5px;line-height:1.35}
+  .chart{flex:1;min-height:0;position:relative}
+  .chart svg{display:block}
+  .seg button{border-radius:0;padding:3px 8px}
+  .seg button:first-child{border-radius:4px 0 0 4px}
+  .seg button:last-child{border-radius:0 4px 4px 0;border-left:none}
+  .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .pairnote{font-size:11.5px;line-height:1.45;margin-top:2px;min-height:34px}
+  .pairnote .chip{display:inline-block;border-radius:10px;padding:0 7px;margin:0 3px 2px 0;color:#fff;font-weight:600}
+  .pairnote .warn{color:#a4361f;font-weight:600;display:block}
+  #tip{position:fixed;pointer-events:none;background:rgba(22,39,58,.96);color:#fff;padding:7px 9px;border-radius:5px;
+    font-size:12px;line-height:1.4;opacity:0;z-index:50;max-width:260px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+  #tip b{font-weight:700}
+  #tip .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  .axis text{fill:#43556a;font-size:10.5px}
+  .axis path,.axis line{stroke:#9fb0c0}
+  .grid line{stroke:#e5ebf1}
+  .grid path{display:none}
+  .axlabel{fill:#16273a;font-size:11px;font-weight:600}
+  .pc-title{cursor:grab}
+  .pc-title text{font-size:11px;font-weight:600;fill:#16273a}
+  .pc-title:active{cursor:grabbing}
+  .brush .selection{fill:#16273a;fill-opacity:.12;stroke:#16273a}
+  #loader{position:fixed;inset:0;background:rgba(238,242,246,.97);z-index:100;display:none;align-items:center;justify-content:center}
+  #loader div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:22px 26px;max-width:480px;line-height:1.5}
+  .legend-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  @media (max-width:1100px){
+    .layout{grid-template-columns:1fr}
+    main{grid-template-columns:1fr;grid-template-rows:none}
+    .panel,.panel.wide{grid-column:auto;height:420px}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Penguin Explorer</h1>
+  <span>Palmer Archipelago, Antarctica · Adélie, Chinstrap and Gentoo penguins · 2007–2009</span>
+</header>
+
+<div class="layout">
+  <aside>
+    <h3>Penguins shown</h3>
+    <div class="kpi" id="kpi"></div>
+
+    <h3>Filters (apply to all views)</h3>
+    <div style="font-weight:600;margin-top:6px">Species</div><div id="f-species"></div>
+    <div style="font-weight:600;margin-top:6px">Island</div><div id="f-island"></div>
+    <div style="font-weight:600;margin-top:6px">Sex</div><div id="f-sex"></div>
+    <div style="font-weight:600;margin-top:6px">Year</div><div id="f-year"></div>
+    <div style="margin-top:8px"><button id="resetFilters">Reset filters</button></div>
+
+    <h3>Selection (linked across views)</h3>
+    <div class="selbox">
+      <div id="selInfo">Nothing selected.</div>
+      <div style="margin-top:6px"><button id="clearSel">Clear selection</button></div>
+    </div>
+
+    <details open>
+      <summary>How to use this dashboard</summary>
+      <ul>
+        <li><b>Filter:</b> tick or untick groups above; all views update.</li>
+        <li><b>Select:</b> drag a rectangle in the scatterplot, drag along an axis in the parallel coordinates plot, or click a bar. The same penguins light up in every view.</li>
+        <li><b>Change measures:</b> use the drop-downs in the boxplot and scatterplot, or click a heatmap cell to plot that pair.</li>
+        <li><b>Reorder:</b> drag an axis title in the parallel coordinates plot sideways.</li>
+        <li><b>Details:</b> hover over any mark for a tooltip.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Questions this answers (tasks D1–D7)</summary>
+      <ul>
+        <li>D1: How many penguins per species and island? (bar chart)</li>
+        <li>D2: Who is bigger, by species and sex? (box/violin)</li>
+        <li>D3: Which measurements go together, overall and per species? (heatmap, scatterplot trend lines)</li>
+        <li>D4: Can I tell species apart? (scatterplot, parallel coordinates)</li>
+        <li>D5: Does the island matter? Filter to Adélie and compare islands in the boxplot.</li>
+        <li>D6: Did anything change? Tick one year at a time.</li>
+        <li>D7: What is a typical penguin, and who is unusual? (median profiles)</li>
+      </ul>
+    </details>
+    <div style="margin-top:12px;color:var(--muted);font-size:11px;line-height:1.4" id="dataNote"></div>
+  </aside>
+
+  <main>
+    <section class="panel">
+      <header><h2>1 · Sample size by island and species</h2></header>
+      <p class="hint">Number of penguins measured, not population size. Click a bar to select that group. Dark overlay = selected penguins.</p>
+      <div class="chart" id="bar"></div>
+    </section>
+
+    <section class="panel">
+      <header>
+        <h2>2 · Compare groups by species and sex</h2>
+        <div class="ctrl">
+          <select id="boxMeasure"></select>
+          <span class="seg"><button id="mBox" class="on">Box</button><button id="mViolin">Violin</button></span>
+        </div>
+      </header>
+      <p class="hint">Pale fill = female, solid fill = male. Box: median, quartiles, 1.5×IQR whiskers. Black dots = selected penguins.</p>
+      <div class="chart" id="box"></div>
+    </section>
+
+    <section class="panel">
+      <header>
+        <h2>3 · Correlation heatmap</h2>
+        <div class="ctrl"><select id="heatMode"></select></div>
+      </header>
+      <p class="hint">Pearson r. Click a cell to plot that pair in the scatterplot (outlined cell = current pair).</p>
+      <div class="chart" id="heat"></div>
+      <div class="pairnote" id="pairNote"></div>
+    </section>
+
+    <section class="panel">
+      <header>
+        <h2>4 · Scatterplot</h2>
+        <div class="ctrl">
+          x <select id="scX"></select> y <select id="scY"></select>
+          <select id="scTrend">
+            <option value="both">Trend: both</option>
+            <option value="species">Trend: per species</option>
+            <option value="overall">Trend: overall</option>
+            <option value="none">Trend: none</option>
+          </select>
+        </div>
+      </header>
+      <p class="hint">Drag a rectangle to select (brush). Solid lines = per-species fit, dashed black = all penguins.</p>
+      <div class="chart" id="scatter"></div>
+    </section>
+
+    <section class="panel wide">
+      <header>
+        <h2>5 · Parallel coordinates: physical profile of each penguin</h2>
+        <div class="ctrl"><label class="chk"><input type="checkbox" id="pcMedian" checked> Species median profile</label></div>
+      </header>
+      <p class="hint">One line = one penguin. Drag along an axis to select a value range (several axes combine with AND). Drag an axis title sideways to reorder the axes.</p>
+      <div class="chart" id="pc"></div>
+    </section>
+  </main>
+</div>
+
+<div id="tip"></div>
+<div id="loader"><div>
+  <b>penguins.csv could not be loaded automatically.</b><br>
+  Select the file (from the palmerpenguins package) manually, or run this page through a local server next to <code>penguins.csv</code>.<br><br>
+  <input type="file" id="fileIn" accept=".csv">
+</div></div>
+
+<script>
+/* ============================== constants ============================== */
+const MEAS = [
+  {key:'bill_length_mm',    label:'Bill length',    short:'Bill length',  unit:'mm'},
+  {key:'bill_depth_mm',     label:'Bill depth',     short:'Bill depth',   unit:'mm'},
+  {key:'flipper_length_mm', label:'Flipper length', short:'Flipper len.', unit:'mm'},
+  {key:'body_mass_g',       label:'Body mass',      short:'Body mass',    unit:'g'}
+];
+const MK = Object.fromEntries(MEAS.map(m=>[m.key,m]));
+const SPECIES = ['Adelie','Chinstrap','Gentoo'];
+const ISLANDS = ['Biscoe','Dream','Torgersen'];
+const SEXES   = ['female','male'];
+const YEARS   = [2007,2008,2009];
+const COLOR   = {Adelie:'#4682b4', Chinstrap:'#f2a007', Gentoo:'#1b7a3a'};
+const FEMALE_LIGHT = .55;
+const fmt2 = d3.format('.2f'), fmt0 = d3.format(',.0f'), fmt1 = d3.format(',.1f');
+
+/* ============================== state ============================== */
+let all = [], filtered = [];
+const F = {species:new Set(SPECIES), island:new Set(ISLANDS), sex:new Set(SEXES), year:new Set(YEARS)};
+let sel = new Set();          // selected penguin ids (shared across views)
+let hoverId = null;
+let scX='flipper_length_mm', scY='body_mass_g', scTrend='both';
+let boxMeasure='body_mass_g', boxMode='box';
+let heatMode='all';
+let pcDims = MEAS.map(m=>m.key), pcExt = {}, pcBrushes = [], pcMedian = true;
+let scatterBrush=null, scatterBrushG=null;
+let barData=[], barSelG=null, barY=null;
+let boxGeom=null, boxSelG=null;
+
+/* ============================== helpers ============================== */
+const tip = d3.select('#tip');
+function showTip(ev, html){
+  tip.html(html).style('opacity',1);
+  const r = tip.node().getBoundingClientRect();
+  let x = ev.clientX+14, y = ev.clientY+14;
+  if (x+r.width > innerWidth-4) x = ev.clientX-r.width-14;
+  if (y+r.height > innerHeight-4) y = ev.clientY-r.height-14;
+  tip.style('left',x+'px').style('top',y+'px');
+}
+function hideTip(){ tip.style('opacity',0); }
+function mk(sel_){
+  const el = d3.select(sel_); el.selectAll('*').remove();
+  const w = el.node().clientWidth, h = el.node().clientHeight;
+  const svg = el.append('svg').attr('width',w).attr('height',h);
+  return {svg,w,h};
+}
+function msg(svg,w,h,text='No penguins match the current filters.'){
+  svg.append('text').attr('x',w/2).attr('y',h/2).attr('text-anchor','middle').attr('fill','#5d6b7a').text(text);
+}
+function yLabel(svg,h,m,text){
+  svg.append('text').attr('class','axlabel').attr('transform',`translate(12,${(m.t+h-m.b)/2}) rotate(-90)`)
+    .attr('text-anchor','middle').text(text);
+}
+function measLabel(k){ return `${MK[k].label} (${MK[k].unit})`; }
+function pearson(data,a,b){
+  const n=data.length; if(n<3) return NaN;
+  const ma=d3.mean(data,d=>d[a]), mb=d3.mean(data,d=>d[b]);
+  let sab=0,saa=0,sbb=0;
+  for(const d of data){const x=d[a]-ma,y=d[b]-mb; sab+=x*y; saa+=x*x; sbb+=y*y;}
+  return (saa&&sbb)? sab/Math.sqrt(saa*sbb) : NaN;
+}
+function linfit(data,xk,yk){
+  const mx=d3.mean(data,d=>d[xk]), my=d3.mean(data,d=>d[yk]);
+  let sxy=0,sxx=0; for(const d of data){sxy+=(d[xk]-mx)*(d[yk]-my); sxx+=(d[xk]-mx)**2;}
+  if(!sxx) return null; const b=sxy/sxx; return {a:my-b*mx,b};
+}
+function extentPad(key,p=.05){ const e=d3.extent(all,d=>d[key]); const pad=(e[1]-e[0])*p; return [e[0]-pad,e[1]+pad]; }
+function penguinHtml(d){
+  return `<b><span class="dot" style="background:${COLOR[d.species]}"></span>${d.species}</b> · ${d.island} · ${d.sex} · ${d.year}<br>`+
+    MEAS.map(m=>`${m.label}: <b>${m.unit==='g'?fmt0(d[m.key]):fmt1(d[m.key])} ${m.unit}</b>`).join('<br>');
+}
+function gridY(svg,y,w,m){
+  svg.append('g').attr('class','grid').attr('transform',`translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(w-m.l-m.r)).tickFormat(''));
+}
+
+/* ============================== data loading ============================== */
+async function loadData(){
+  const urls = ['penguins.csv','https://raw.githubusercontent.com/allisonhorst/palmerpenguins/main/inst/extdata/penguins.csv'];
+  for(const u of urls){
+    try{ const raw = await d3.csv(u); if(raw && raw.length) return raw; }catch(e){}
+  }
+  return null;
+}
+function clean(raw){
+  const rows = raw.map(r=>({
+    species:r.species, island:r.island, sex:(r.sex||'').toLowerCase(),
+    bill_length_mm:+r.bill_length_mm, bill_depth_mm:+r.bill_depth_mm,
+    flipper_length_mm:+r.flipper_length_mm, body_mass_g:+r.body_mass_g, year:+r.year,
+    _na: [r.bill_length_mm,r.bill_depth_mm,r.flipper_length_mm,r.body_mass_g,r.sex].some(v=>v==null||v===''||v==='NA')
+  }));
+  const ok = rows.filter(d=>!d._na);
+  ok.forEach((d,i)=>{d.id=i; delete d._na;});
+  d3.select('#dataNote').html(`Data: palmerpenguins (Horst, Hill &amp; Gorman). ${rows.length} rows loaded, ${rows.length-ok.length} rows with missing values removed → ${ok.length} complete observations.`);
+  return ok;
+}
+
+/* ============================== filters ============================== */
+function buildFilters(){
+  const make = (id, vals, set, label, color)=>{
+    const box = d3.select(id); box.selectAll('*').remove();
+    vals.forEach(v=>{
+      const lab = box.append('label').attr('class','chk');
+      lab.append('input').attr('type','checkbox').property('checked',set.has(v))
+        .on('change',function(){ this.checked?set.add(v):set.delete(v); onFilter(); });
+      if(color) lab.append('span').attr('class','sw').style('background',color(v));
+      lab.append('span').text(label?label(v):v);
+    });
+  };
+  make('#f-species',SPECIES,F.species,null,s=>COLOR[s]);
+  make('#f-island',ISLANDS,F.island);
+  make('#f-sex',SEXES,F.sex,s=>s[0].toUpperCase()+s.slice(1));
+  make('#f-year',YEARS,F.year);
+}
+function applyFilters(){
+  filtered = all.filter(d=>F.species.has(d.species)&&F.island.has(d.island)&&F.sex.has(d.sex)&&F.year.has(d.year));
+}
+function updateKpi(){
+  const by = d3.rollup(filtered,v=>v.length,d=>d.species);
+  const k = d3.select('#kpi'); k.selectAll('*').remove();
+  k.append('div').html(`<b>${filtered.length}</b><small>of ${all.length} penguins</small>`);
+  SPECIES.forEach(s=>{
+    k.append('div').style('border-left',`4px solid ${COLOR[s]}`).html(`<b>${by.get(s)||0}</b><small>${s}</small>`);
+  });
+}
+function onFilter(){
+  applyFilters();
+  sel = new Set(); pcExt = {};
+  updateKpi(); drawAll();
+}
+
+/* ============================== selection (linking) ============================== */
+function clearScatterBrush(){ if(scatterBrushG) scatterBrushG.call(scatterBrush.move,null); }
+function clearPcBrush(){ pcExt={}; pcBrushes.forEach(([g,b])=>g.call(b.move,null)); }
+function setSelection(ids, source){
+  sel = new Set(ids);
+  if(source!=='scatter') clearScatterBrush();
+  if(source!=='pc') clearPcBrush();
+  highlight();
+}
+function clearSelection(source){ setSelection([],source); }
+
+function paintMarks(){
+  const has = sel.size>0;
+  d3.selectAll('.pt')
+    .attr('opacity',d=>d.id===hoverId?1:has?(sel.has(d.id)?.95:.1):.75)
+    .attr('r',d=>d.id===hoverId?7:4)
+    .attr('stroke',d=>d.id===hoverId?'#000':'#fff')
+    .attr('stroke-width',d=>d.id===hoverId?2:.6);
+  d3.selectAll('.pc-line')
+    .attr('stroke-opacity',d=>d.id===hoverId?1:has?(sel.has(d.id)?.8:.04):.3)
+    .attr('stroke-width',d=>d.id===hoverId?3.4:1.2);
+  if(hoverId!==null){
+    d3.selectAll('.pt').filter(d=>d.id===hoverId).raise();
+    d3.selectAll('.pc-line').filter(d=>d.id===hoverId).raise();
+  }
+}
+function setHover(id){ if(hoverId===id) return; hoverId=id; paintMarks(); }
+
+function highlight(){
+  paintMarks();
+  if(sel.size){
+    d3.selectAll('.pt').filter(d=>sel.has(d.id)).raise();
+    d3.selectAll('.pc-line').filter(d=>sel.has(d.id)).raise();
+  }
+  drawBarSel(); drawBoxSel();
+  if(heatMode==='sel') drawHeat();
+  const info = d3.select('#selInfo');
+  if(!sel.size) info.text('Nothing selected.');
+  else{
+    const bySp = d3.rollup(filtered.filter(d=>sel.has(d.id)),v=>v.length,d=>d.species);
+    info.html(`<b>${sel.size}</b> penguins selected<br>`+SPECIES.filter(s=>bySp.get(s)).map(s=>
+      `<span class="sw" style="background:${COLOR[s]}"></span> ${s}: ${bySp.get(s)}`).join('<br>'));
+  }
+}
+
+/* ============================== 1 · bar chart ============================== */
+function drawBar(){
+  const {svg,w,h} = mk('#bar'); barSelG=null;
+  if(!filtered.length) return msg(svg,w,h);
+  const m={t:20,r:8,b:46,l:46};
+  const full = d3.rollup(all,v=>v.length,d=>d.island,d=>d.species);
+  const fmax = d3.max(Array.from(full.values(),mm=>d3.max(mm.values())));
+  const x0 = d3.scaleBand(ISLANDS,[m.l,w-m.r]).paddingInner(.18).paddingOuter(.08);
+  const x1 = d3.scaleBand(SPECIES,[0,x0.bandwidth()]).padding(.06);
+  const y = d3.scaleLinear([0,fmax*1.08],[h-m.b,m.t]).nice();
+  barY = y;
+  gridY(svg,y,w,m);
+  svg.append('g').attr('class','axis').attr('transform',`translate(0,${h-m.b})`).call(d3.axisBottom(x0).tickSize(0).tickPadding(8));
+  svg.append('g').attr('class','axis').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
+  yLabel(svg,h,m,'Number of penguins');
+  svg.append('text').attr('class','axlabel').attr('x',(m.l+w-m.r)/2).attr('y',h-6).attr('text-anchor','middle').text('Island');
+
+  barData=[];
+  ISLANDS.forEach(is=>SPECIES.forEach(sp=>{
+    if(!full.get(is)?.get(sp)) return;
+    const ids = filtered.filter(d=>d.island===is&&d.species===sp).map(d=>d.id);
+    barData.push({island:is,species:sp,n:ids.length,ids,x:x0(is)+x1(sp),w:x1.bandwidth()});
+  }));
+  const g = svg.append('g');
+  g.selectAll('rect').data(barData).join('rect')
+    .attr('x',d=>d.x).attr('width',d=>d.w).attr('y',d=>y(d.n)).attr('height',d=>y(0)-y(d.n))
+    .attr('fill',d=>COLOR[d.species]).attr('opacity',.55).style('cursor','pointer')
+    .on('mousemove',(ev,d)=>{
+      const s = d.ids.filter(id=>sel.has(id)).length;
+      showTip(ev,`<b><span class="dot" style="background:${COLOR[d.species]}"></span>${d.species}</b> on ${d.island}<br>${d.n} penguins measured`+(sel.size?`<br>${s} selected`:'')+`<br><i>Click to select this group</i>`);
+    })
+    .on('mouseleave',hideTip)
+    .on('click',(ev,d)=>{
+      const same = d.ids.length && sel.size===d.ids.length && d.ids.every(id=>sel.has(id));
+      if(same||!d.ids.length) clearSelection('bar'); else setSelection(d.ids,'bar');
+    });
+  g.selectAll('text').data(barData.filter(d=>d.n>0)).join('text')
+    .attr('x',d=>d.x+d.w/2).attr('y',d=>y(d.n)-4).attr('text-anchor','middle').attr('font-size',10.5).attr('fill','#16273a').text(d=>d.n);
+  // legend
+  const lg = svg.append('g').attr('transform',`translate(${w-m.r-210},${m.t-12})`);
+  SPECIES.forEach((s,i)=>{
+    lg.append('rect').attr('x',i*72).attr('width',10).attr('height',10).attr('fill',COLOR[s]).attr('opacity',.7);
+    lg.append('text').attr('x',i*72+14).attr('y',9).attr('font-size',10.5).attr('fill','#16273a').text(s);
+  });
+  barSelG = svg.append('g').style('pointer-events','none');
+  drawBarSel();
+}
+function drawBarSel(){
+  if(!barSelG) return;
+  const rows = barData.map(d=>({...d,s:d.ids.filter(id=>sel.has(id)).length})).filter(d=>d.s>0);
+  barSelG.selectAll('rect').data(rows).join('rect')
+    .attr('x',d=>d.x).attr('width',d=>d.w).attr('y',d=>barY(d.s)).attr('height',d=>barY(0)-barY(d.s))
+    .attr('fill',d=>d3.color(COLOR[d.species]).darker(1.3)).attr('stroke','#16273a').attr('stroke-width',1);
+}
+
+/* ============================== 2 · box / violin ============================== */
+function drawBox(){
+  const {svg,w,h} = mk('#box'); boxSelG=null; boxGeom=null;
+  if(!filtered.length) return msg(svg,w,h);
+  const m={t:12,r:8,b:58,l:54};
+  const sp = SPECIES.filter(s=>F.species.has(s)), sx = SEXES.filter(s=>F.sex.has(s));
+  const x0 = d3.scaleBand(sp,[m.l,w-m.r]).paddingInner(.18).paddingOuter(.06);
+  const x1 = d3.scaleBand(sx,[0,x0.bandwidth()]).padding(.1);
+  const y = d3.scaleLinear(extentPad(boxMeasure),[h-m.b,m.t]).nice();
+  const meas = MK[boxMeasure];
+  gridY(svg,y,w,m);
+  svg.append('g').attr('class','axis').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6));
+  yLabel(svg,h,m,measLabel(boxMeasure));
+
+  // group statistics
+  const groups=[];
+  sp.forEach(s=>sx.forEach(g=>{
+    const vals = filtered.filter(d=>d.species===s&&d.sex===g).map(d=>d[boxMeasure]).sort(d3.ascending);
+    if(!vals.length) return;
+    const q1=d3.quantile(vals,.25), med=d3.quantile(vals,.5), q3=d3.quantile(vals,.75), iqr=q3-q1;
+    const lo=d3.min(vals.filter(v=>v>=q1-1.5*iqr)), hi=d3.max(vals.filter(v=>v<=q3+1.5*iqr));
+    const out=vals.filter(v=>v<lo||v>hi);
+    let dens=null;
+    if(boxMode==='violin' && vals.length>=3){
+      const sd=d3.deviation(vals)||1; let bw=.9*Math.min(sd,iqr/1.34||sd)*Math.pow(vals.length,-.2); if(!isFinite(bw)||bw<=0) bw=sd;
+      const a=vals[0], b=vals[vals.length-1], step=(b-a)/40||1;
+      const ys=d3.range(a,b+step/2,step);
+      dens=ys.map(yy=>[yy,d3.mean(vals,v=>{const u=(yy-v)/bw;return Math.exp(-.5*u*u)/(bw*Math.sqrt(2*Math.PI));})]);
+    }
+    groups.push({species:s,sex:g,vals,n:vals.length,q1,med,q3,lo,hi,out,mean:d3.mean(vals),min:vals[0],max:vals[vals.length-1],dens,
+      cx:x0(s)+x1(g)+x1.bandwidth()/2});
+  }));
+  const maxD = d3.max(groups,g=>g.dens?d3.max(g.dens,d=>d[1]):0)||1;
+  const bw = x1.bandwidth();
+  const wd = d3.scaleLinear([0,maxD],[0,bw/2]);
+  const fill = g=> g.sex==='female'? d3.interpolateRgb(COLOR[g.species],'#ffffff')(FEMALE_LIGHT) : COLOR[g.species];
+  const stroke = g=> d3.color(COLOR[g.species]).darker(.9);
+  const tipHtml = g=>`<b><span class="dot" style="background:${COLOR[g.species]}"></span>${g.species}, ${g.sex}</b> (n = ${g.n})<br>${meas.label}:<br>`+
+    `median <b>${fmt1(g.med)}</b> ${meas.unit} · mean ${fmt1(g.mean)}<br>Q1–Q3: ${fmt1(g.q1)}–${fmt1(g.q3)}<br>min–max: ${fmt1(g.min)}–${fmt1(g.max)}`;
+
+  const G = svg.append('g');
+  groups.forEach(g=>{
+    const gg = G.append('g');
+    if(boxMode==='violin' && g.dens){
+      gg.append('path').datum(g.dens)
+        .attr('d',d3.area().x0(d=>g.cx-wd(d[1])).x1(d=>g.cx+wd(d[1])).y(d=>y(d[0])).curve(d3.curveCatmullRom))
+        .attr('fill',fill(g)).attr('stroke',stroke(g)).attr('stroke-width',1).attr('opacity',.9);
+      const bwid = Math.min(10,bw*.2);
+      gg.append('line').attr('x1',g.cx).attr('x2',g.cx).attr('y1',y(g.lo)).attr('y2',y(g.hi)).attr('stroke','#222');
+      gg.append('rect').attr('x',g.cx-bwid/2).attr('width',bwid).attr('y',y(g.q3)).attr('height',Math.max(1,y(g.q1)-y(g.q3))).attr('fill','#222');
+      gg.append('circle').attr('cx',g.cx).attr('cy',y(g.med)).attr('r',2.6).attr('fill','#fff');
+    }else{
+      const bwid = bw*.8;
+      gg.append('line').attr('x1',g.cx).attr('x2',g.cx).attr('y1',y(g.lo)).attr('y2',y(g.q1)).attr('stroke','#222');
+      gg.append('line').attr('x1',g.cx).attr('x2',g.cx).attr('y1',y(g.q3)).attr('y2',y(g.hi)).attr('stroke','#222');
+      [g.lo,g.hi].forEach(v=>gg.append('line').attr('x1',g.cx-bwid/4).attr('x2',g.cx+bwid/4).attr('y1',y(v)).attr('y2',y(v)).attr('stroke','#222'));
+      gg.append('rect').attr('x',g.cx-bwid/2).attr('width',bwid).attr('y',y(g.q3)).attr('height',Math.max(1,y(g.q1)-y(g.q3)))
+        .attr('fill',fill(g)).attr('stroke',stroke(g)).attr('stroke-width',1.2);
+      gg.append('line').attr('x1',g.cx-bwid/2).attr('x2',g.cx+bwid/2).attr('y1',y(g.med)).attr('y2',y(g.med)).attr('stroke','#111').attr('stroke-width',2.4);
+      g.out.forEach(v=>gg.append('circle').attr('cx',g.cx).attr('cy',y(v)).attr('r',2.5).attr('fill','#fff').attr('stroke','#222'));
+    }
+    gg.append('rect').attr('x',g.cx-bw/2).attr('width',bw).attr('y',y(g.max)-2).attr('height',Math.max(4,y(g.min)-y(g.max)+4))
+      .attr('fill','#000').attr('fill-opacity',0).style('cursor','crosshair')
+      .on('mousemove',ev=>showTip(ev,tipHtml(g))).on('mouseleave',hideTip);
+  });
+  // axis labels (sex under each box, species below)
+  sp.forEach(s=>{
+    sx.forEach(g=>svg.append('text').attr('x',x0(s)+x1(g)+bw/2).attr('y',h-m.b+14).attr('text-anchor','middle').attr('font-size',10).attr('fill','#43556a').text(g));
+    svg.append('text').attr('x',x0(s)+x0.bandwidth()/2).attr('y',h-m.b+32).attr('text-anchor','middle').attr('class','axlabel').attr('fill',COLOR[s]).style('fill',d3.color(COLOR[s]).darker(.6)).text(s);
+  });
+  svg.append('line').attr('x1',m.l).attr('x2',w-m.r).attr('y1',h-m.b).attr('y2',h-m.b).attr('stroke','#9fb0c0');
+  boxGeom = {x0,x1,y,bw};
+  boxSelG = svg.append('g').style('pointer-events','none');
+  drawBoxSel();
+}
+function drawBoxSel(){
+  if(!boxSelG) return;
+  boxSelG.selectAll('*').remove();
+  if(!sel.size||!boxGeom) return;
+  const {x0,x1,y,bw} = boxGeom;
+  const rows = filtered.filter(d=>sel.has(d.id)&&x0(d.species)!==undefined&&x1(d.sex)!==undefined);
+  const jit = id=>(((id*9301+49297)%233280)/233280-.5)*bw*.6;
+  boxSelG.selectAll('circle').data(rows).join('circle')
+    .attr('cx',d=>x0(d.species)+x1(d.sex)+bw/2+jit(d.id)).attr('cy',d=>y(d[boxMeasure]))
+    .attr('r',2.6).attr('fill','#111').attr('stroke','#fff').attr('stroke-width',.7).attr('opacity',.85);
+}
+
+/* ============================== 3 · correlation heatmap ============================== */
+function heatData(){
+  if(heatMode==='all') return {data:filtered,label:'all species (filtered)'};
+  if(heatMode==='sel') return {data:filtered.filter(d=>sel.has(d.id)),label:'selected penguins'};
+  return {data:filtered.filter(d=>d.species===heatMode),label:heatMode};
+}
+function drawHeat(){
+  const {svg,w,h} = mk('#heat');
+  updatePairNote();
+  if(!filtered.length) return msg(svg,w,h);
+  const {data,label} = heatData();
+  if(data.length<3) return msg(svg,w,h,heatMode==='sel'?'Select at least 3 penguins to see their correlations.':'Fewer than 3 penguins – no correlation.');
+  const m={t:8,l:82,r:8,b:92};
+  const cell = Math.max(20,Math.min((w-m.l-m.r)/4,(h-m.t-m.b)/4));
+  const ox = m.l+((w-m.l-m.r)-cell*4)/2, oy = m.t;
+  const col = d3.scaleDiverging(t=>d3.interpolateRdBu(1-t)).domain([-1,0,1]);
+  const R = MEAS.map(a=>MEAS.map(b=>pearson(data,a.key,b.key)));
+  const cells=[]; MEAS.forEach((a,i)=>MEAS.forEach((b,j)=>cells.push({i,j,a:a.key,b:b.key,r:R[i][j]})));
+  const isPair = c=> c.i!==c.j && ((c.a===scX&&c.b===scY)||(c.a===scY&&c.b===scX));
+  const g = svg.append('g');
+  g.selectAll('rect').data(cells).join('rect')
+    .attr('x',d=>ox+d.j*cell).attr('y',d=>oy+d.i*cell).attr('width',cell-1.5).attr('height',cell-1.5)
+    .attr('fill',d=>isNaN(d.r)?'#eee':col(d.r)).attr('stroke',d=>isPair(d)?'#111':'none').attr('stroke-width',2.5)
+    .style('cursor',d=>d.i===d.j?'default':'pointer')
+    .on('mousemove',(ev,d)=>showTip(ev,`<b>${MK[d.a].label} × ${MK[d.b].label}</b><br>r = <b>${isNaN(d.r)?'n/a':fmt2(d.r)}</b> (${label}, n = ${data.length})`+(d.i!==d.j?'<br><i>Click to plot this pair</i>':'')))
+    .on('mouseleave',hideTip)
+    .on('click',(ev,d)=>{
+      if(d.i===d.j) return;
+      scX=d.a; scY=d.b; d3.select('#scX').property('value',scX); d3.select('#scY').property('value',scY);
+      drawScatter(); drawHeat(); highlight();
+    });
+  g.selectAll('text.v').data(cells).join('text').attr('class','v').attr('pointer-events','none')
+    .attr('x',d=>ox+d.j*cell+(cell-1.5)/2).attr('y',d=>oy+d.i*cell+(cell-1.5)/2+4).attr('text-anchor','middle')
+    .attr('font-size',Math.min(12,cell/3.2)).attr('fill',d=>Math.abs(d.r)>.6?'#fff':'#111').text(d=>isNaN(d.r)?'':fmt2(d.r));
+  MEAS.forEach((mm,i)=>{
+    svg.append('text').attr('x',ox-6).attr('y',oy+i*cell+cell/2+3).attr('text-anchor','end').attr('font-size',10.5).attr('fill','#16273a').text(mm.short);
+    svg.append('text').attr('transform',`translate(${ox+i*cell+cell/2},${oy+4*cell+10}) rotate(-38)`).attr('text-anchor','end').attr('font-size',10.5).attr('fill','#16273a').text(mm.short);
+  });
+  // colour legend
+  const lw = Math.min(150,w-40), lx = (w-lw)/2, ly = h-24;
+  const defs = svg.append('defs'), lgid='heatgrad';
+  const lgr = defs.append('linearGradient').attr('id',lgid);
+  d3.range(0,1.01,.1).forEach(t=>lgr.append('stop').attr('offset',t).attr('stop-color',col(-1+2*t)));
+  svg.append('rect').attr('x',lx).attr('y',ly).attr('width',lw).attr('height',9).attr('fill',`url(#${lgid})`).attr('stroke','#9fb0c0');
+  [[-1,'−1'],[0,'0'],[1,'+1']].forEach(([v,t])=>svg.append('text').attr('x',lx+(v+1)/2*lw).attr('y',ly+21).attr('text-anchor','middle').attr('font-size',10).attr('fill','#43556a').text(t));
+  svg.append('text').attr('x',lx-6).attr('y',ly+8).attr('text-anchor','end').attr('font-size',10).attr('fill','#43556a').text('r');
+  svg.append('text').attr('x',w-m.r).attr('y',ly+8).attr('text-anchor','end').attr('font-size',10).attr('fill','#43556a').text(`n = ${data.length}`);
+}
+function updatePairNote(){
+  const el = d3.select('#pairNote');
+  if(scX===scY){ el.html('Choose two different measures in the scatterplot to compare overall and per-species correlation.'); return; }
+  if(!filtered.length){ el.html(''); return; }
+  const rAll = pearson(filtered,scX,scY);
+  const per = SPECIES.map(s=>({s,r:pearson(filtered.filter(d=>d.species===s),scX,scY)})).filter(o=>!isNaN(o.r));
+  let html = `<b>${MK[scX].label} × ${MK[scY].label}:</b> <span class="chip" style="background:#16273a">All ${isNaN(rAll)?'n/a':fmt2(rAll)}</span>`+
+    per.map(o=>`<span class="chip" style="background:${d3.color(COLOR[o.s]).darker(.5)}">${o.s} ${fmt2(o.r)}</span>`).join('');
+  if(!isNaN(rAll)&&Math.abs(rAll)>=.1&&per.some(o=>Math.abs(o.r)>=.1&&Math.sign(o.r)!==Math.sign(rAll)))
+    html += `<span class="warn">Sign flips between all penguins and single species: Simpson’s paradox.</span>`;
+  el.html(html);
+}
+
+/* ============================== 4 · scatterplot ============================== */
+function drawScatter(){
+  const {svg,w,h} = mk('#scatter'); scatterBrushG=null; scatterBrush=null;
+  if(!filtered.length) return msg(svg,w,h);
+  const m={t:14,r:12,b:40,l:54};
+  const x = d3.scaleLinear(extentPad(scX),[m.l,w-m.r]).nice();
+  const y = d3.scaleLinear(extentPad(scY),[h-m.b,m.t]).nice();
+  gridY(svg,y,w,m);
+  svg.append('g').attr('class','grid').attr('transform',`translate(0,${h-m.b})`).call(d3.axisBottom(x).ticks(6).tickSize(-(h-m.t-m.b)).tickFormat(''));
+  svg.append('g').attr('class','axis').attr('transform',`translate(0,${h-m.b})`).call(d3.axisBottom(x).ticks(6));
+  svg.append('g').attr('class','axis').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6));
+  svg.append('text').attr('class','axlabel').attr('x',(m.l+w-m.r)/2).attr('y',h-6).attr('text-anchor','middle').text(measLabel(scX));
+  yLabel(svg,h,m,measLabel(scY));
+
+  svg.append('g').selectAll('circle').data(filtered,d=>d.id).join('circle').attr('class','pt')
+    .attr('cx',d=>x(d[scX])).attr('cy',d=>y(d[scY])).attr('fill',d=>COLOR[d.species]).style('pointer-events','none');
+
+  // trend lines
+  if(scX!==scY && scTrend!=='none'){
+    const lines=[];
+    if(scTrend==='overall'||scTrend==='both'){ const f=linfit(filtered,scX,scY); if(f&&filtered.length>=3){const xs=d3.extent(filtered,d=>d[scX]); lines.push({f,xs,c:'#111',dash:'6 4'});} }
+    if(scTrend==='species'||scTrend==='both') SPECIES.forEach(s=>{
+      const rows=filtered.filter(d=>d.species===s); if(rows.length<3) return;
+      const f=linfit(rows,scX,scY); if(f) lines.push({f,xs:d3.extent(rows,d=>d[scX]),c:d3.color(COLOR[s]).darker(.4),dash:null});
+    });
+    svg.append('g').style('pointer-events','none').selectAll('line').data(lines).join('line')
+      .attr('x1',d=>x(d.xs[0])).attr('x2',d=>x(d.xs[1]))
+      .attr('y1',d=>y(d.f.a+d.f.b*d.xs[0])).attr('y2',d=>y(d.f.a+d.f.b*d.xs[1]))
+      .attr('stroke',d=>d.c).attr('stroke-width',d=>d.dash?1.8:2.4).attr('stroke-dasharray',d=>d.dash);
+  }
+
+  // brush on top; tooltips via nearest-point search on the brush overlay
+  scatterBrush = d3.brush().extent([[m.l,m.t],[w-m.r,h-m.b]]).on('brush end',ev=>{
+    if(!ev.sourceEvent) return;
+    if(!ev.selection){ if(ev.type==='end') clearSelection('scatter'); return; }
+    const [[bx0,by0],[bx1,by1]] = ev.selection;
+    const ids = filtered.filter(d=>{const px=x(d[scX]),py=y(d[scY]);return px>=bx0&&px<=bx1&&py>=by0&&py<=by1;}).map(d=>d.id);
+    setSelection(ids,'scatter');
+  });
+  scatterBrushG = svg.append('g').attr('class','brush').call(scatterBrush);
+  scatterBrushG.selectAll('.overlay,.selection')
+    .on('mousemove.tip',ev=>{
+      if(ev.buttons) { hideTip(); return; }
+      const [mx,my] = d3.pointer(ev,svg.node());
+      let best=null,bd=12;
+      for(const d of filtered){const dd=Math.hypot(x(d[scX])-mx,y(d[scY])-my); if(dd<bd){bd=dd;best=d;}}
+      setHover(best?best.id:null);
+      best?showTip(ev,penguinHtml(best)):hideTip();
+    })
+    .on('mouseleave.tip',()=>{setHover(null);hideTip();});
+
+  // legend for lines
+  if(scX!==scY && scTrend!=='none'){
+    const lg = svg.append('g').attr('transform',`translate(${w-m.r-6},${m.t+4})`).style('pointer-events','none');
+    const items = [];
+    if(scTrend!=='overall') items.push(['solid','Per-species fit']);
+    if(scTrend!=='species') items.push(['dash','All penguins fit']);
+    items.forEach(([k,t],i)=>{
+      lg.append('line').attr('x1',-112).attr('x2',-92).attr('y1',i*14).attr('y2',i*14).attr('stroke',k==='dash'?'#111':'#43556a').attr('stroke-width',2).attr('stroke-dasharray',k==='dash'?'6 4':null);
+      lg.append('text').attr('x',-88).attr('y',i*14+3).attr('font-size',10).attr('fill','#43556a').text(t);
+    });
+  }
+}
+
+/* ============================== 5 · parallel coordinates ============================== */
+function drawPC(){
+  const {svg,w,h} = mk('#pc'); pcBrushes=[];
+  if(!filtered.length) return msg(svg,w,h);
+  const m={t:48,r:40,b:26,l:56};
+  const x = d3.scalePoint(pcDims,[m.l,w-m.r]).padding(.25);
+  const y = {}; MEAS.forEach(mm=>{ y[mm.key]=d3.scaleLinear(d3.extent(all,d=>d[mm.key]),[h-m.b,m.t]).nice(); });
+  let pos = {}; const px = k=>pos[k]!==undefined?pos[k]:x(k);
+  const line = d3.line();
+  const linePath = d=>line(pcDims.map(k=>[px(k),y[k](d[k])]));
+  const bySp = d3.group(filtered,d=>d.species);
+  const med = Array.from(bySp,([s,rows])=>({species:s,n:rows.length,vals:pcDims.map(k=>d3.median(rows,d=>d[k]))}));
+  const medPath = d=>line(pcDims.map((k,i)=>[px(k),y[k](d.vals[i])]));
+
+  const lineG = svg.append('g').attr('fill','none');
+  const lines = lineG.selectAll('path.pc-line').data(filtered,d=>d.id).join('path').attr('class','pc-line')
+    .attr('d',linePath).attr('stroke',d=>COLOR[d.species]).style('pointer-events','none');
+  const hitG = svg.append('g').attr('fill','none');
+  const hits = hitG.selectAll('path').data(filtered,d=>d.id).join('path')
+    .attr('d',linePath).attr('stroke','#000').attr('stroke-opacity',0).attr('stroke-width',7).style('pointer-events','stroke')
+    .on('mouseenter',(ev,d)=>{setHover(d.id);})
+    .on('mousemove',(ev,d)=>showTip(ev,penguinHtml(d)))
+    .on('mouseleave',()=>{setHover(null);hideTip();});
+  let meds=null;
+  if(pcMedian){
+    const mg = svg.append('g').attr('fill','none').style('pointer-events','none');
+    const halo = mg.selectAll('path.h').data(med).join('path').attr('class','h').attr('d',medPath).attr('stroke','#fff').attr('stroke-width',7).attr('stroke-opacity',.85);
+    const core = mg.selectAll('path.c').data(med).join('path').attr('class','c').attr('d',medPath).attr('stroke',d=>d3.color(COLOR[d.species]).darker(.5)).attr('stroke-width',3.6);
+    meds = {halo,core};
+  }
+  // axes with value brushes
+  const axG = svg.append('g').selectAll('g').data(pcDims,k=>k).join('g').attr('class','axis pc-axis').attr('transform',k=>`translate(${px(k)},0)`);
+  axG.each(function(k){
+    const g = d3.select(this);
+    g.call(d3.axisLeft(y[k]).ticks(6));
+    const b = d3.brushY().extent([[-9,m.t],[9,h-m.b]]).on('brush end',ev=>{
+      if(!ev.sourceEvent) return;
+      if(ev.selection) pcExt[k] = ev.selection.map(y[k].invert).sort(d3.ascending); else delete pcExt[k];
+      applyPc();
+    });
+    const bg = g.append('g').attr('class','brush').call(b);
+    pcBrushes.push([bg,b]);
+    if(pcExt[k]) bg.call(b.move,[y[k](pcExt[k][1]),y[k](pcExt[k][0])]);
+  });
+  // draggable titles
+  const titles = svg.append('g').selectAll('g').data(pcDims,k=>k).join('g').attr('class','pc-title').attr('transform',k=>`translate(${px(k)},${m.t-30})`);
+  titles.append('rect').attr('x',-46).attr('y',-12).attr('width',92).attr('height',30).attr('rx',4).attr('fill','#eef2f6').attr('stroke','#9fb0c0');
+  titles.append('text').attr('text-anchor','middle').attr('y',2).text(k=>MK[k].label);
+  titles.append('text').attr('text-anchor','middle').attr('y',14).style('font-weight',400).style('font-size','10px').text(k=>`(${MK[k].unit})  ⇄`);
+  titles.append('title').text('Drag sideways to reorder axes');
+  titles.call(d3.drag().container(svg.node())
+    .on('start',(ev,k)=>{ pos[k]=x(k); })
+    .on('drag',(ev,k)=>{
+      pos[k]=Math.max(m.l,Math.min(w-m.r,ev.x));
+      titles.filter(d=>d===k).attr('transform',`translate(${pos[k]},${m.t-30})`);
+      axG.filter(d=>d===k).attr('transform',`translate(${pos[k]},0)`);
+      lines.attr('d',linePath); hits.attr('d',linePath);
+      if(meds){meds.halo.attr('d',medPath); meds.core.attr('d',medPath);}
+    })
+    .on('end',()=>{
+      pcDims = pcDims.slice().sort((a,b)=>px(a)-px(b)); pos={};
+      drawPC(); paintMarks();
+    }));
+  // species legend (small, bottom right)
+  const lg = svg.append('g').attr('transform',`translate(${m.l},${h-8})`).style('pointer-events','none');
+  SPECIES.forEach((s,i)=>{
+    lg.append('line').attr('x1',i*84).attr('x2',i*84+16).attr('y1',-4).attr('y2',-4).attr('stroke',COLOR[s]).attr('stroke-width',3);
+    lg.append('text').attr('x',i*84+20).attr('y',0).attr('font-size',10.5).attr('fill','#16273a').text(s);
+  });
+  if(pcMedian) lg.append('text').attr('x',3*84+6).attr('y',0).attr('font-size',10.5).attr('fill','#5d6b7a').text('thick line = species median');
+  paintMarks();
+}
+function applyPc(){
+  const ks = Object.keys(pcExt);
+  if(!ks.length){ clearSelection('pc'); return; }
+  const ids = filtered.filter(d=>ks.every(k=>d[k]>=pcExt[k][0]&&d[k]<=pcExt[k][1])).map(d=>d.id);
+  setSelection(ids,'pc');
+}
+
+/* ============================== orchestration ============================== */
+function drawAll(){
+  drawBar(); drawBox(); drawHeat(); drawScatter(); drawPC(); highlight();
+}
+function initControls(){
+  const opt = (id,items,val)=>{
+    const s=d3.select(id); s.selectAll('option').remove();
+    s.selectAll('option').data(items).join('option').attr('value',d=>d.v).text(d=>d.t);
+    s.property('value',val);
+  };
+  const mo = MEAS.map(m=>({v:m.key,t:m.label}));
+  opt('#boxMeasure',mo,boxMeasure); opt('#scX',mo,scX); opt('#scY',mo,scY);
+  opt('#heatMode',[{v:'all',t:'All species'},...SPECIES.map(s=>({v:s,t:s})),{v:'sel',t:'Selected penguins'}],heatMode);
+  d3.select('#scTrend').property('value',scTrend);
+
+  d3.select('#boxMeasure').on('change',function(){boxMeasure=this.value;drawBox();highlight();});
+  d3.select('#mBox').on('click',()=>{boxMode='box';d3.select('#mBox').classed('on',true);d3.select('#mViolin').classed('on',false);drawBox();highlight();});
+  d3.select('#mViolin').on('click',()=>{boxMode='violin';d3.select('#mViolin').classed('on',true);d3.select('#mBox').classed('on',false);drawBox();highlight();});
+  d3.select('#heatMode').on('change',function(){heatMode=this.value;drawHeat();});
+  d3.select('#scX').on('change',function(){scX=this.value;drawScatter();drawHeat();highlight();});
+  d3.select('#scY').on('change',function(){scY=this.value;drawScatter();drawHeat();highlight();});
+  d3.select('#scTrend').on('change',function(){scTrend=this.value;drawScatter();highlight();});
+  d3.select('#pcMedian').on('change',function(){pcMedian=this.checked;drawPC();});
+  d3.select('#clearSel').on('click',()=>clearSelection('button'));
+  d3.select('#resetFilters').on('click',()=>{
+    SPECIES.forEach(v=>F.species.add(v)); ISLANDS.forEach(v=>F.island.add(v)); SEXES.forEach(v=>F.sex.add(v)); YEARS.forEach(v=>F.year.add(v));
+    buildFilters(); onFilter();
+  });
+  let rt; window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(drawAll,150);});
+}
+function start(raw){
+  all = clean(raw);
+  d3.select('#loader').style('display','none');
+  buildFilters(); initControls(); applyFilters(); updateKpi();
+  // wait one frame so the grid has its final size
+  requestAnimationFrame(drawAll);
+}
+(async function(){
+  const raw = await loadData();
+  if(raw) start(raw);
+  else{
+    d3.select('#loader').style('display','flex');
+    d3.select('#fileIn').on('change',function(){
+      const f=this.files[0]; if(!f) return;
+      f.text().then(t=>start(d3.csvParse(t)));
+    });
+  }
+})();
+</script>
+</body>
+</html>
